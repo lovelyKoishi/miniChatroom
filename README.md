@@ -1,6 +1,4 @@
-# miniChatroom
-
-极简、免登录、纯文本、用完即焚的自托管 HTTPS WebSocket 聊天室（单文件 Python + `aiohttp`）。
+# 自用极简聊天室
 
 ## 特性
 
