@@ -1,21 +1,37 @@
-# 个人用极简私有聊天室
+# miniChatroom
 
-通过 `https://<你的域名>/<随机token>/<任意用户名>` 直接进入，无需注册/登录。
+极简、免登录、纯文本、用完即焚的自托管 HTTPS WebSocket 聊天室（单文件 Python + `aiohttp`）。
+
+## 特性
+
+- **路径即入口**：通过 `https://<你的域名>/<随机token>/<任意用户名>` 直接进入，无需注册/登录。
 - **路径隔离**：访问根路径 `/` 或未命中 token 的任何路径一律返回 `404`。
 - **纯文本防注入**：仅支持文本消息，前端纯 `textContent` 渲染（无 XSS）。
 - **用完即焚**：聊天记录仅存内存（不落盘），每次重启服务自动清空记录并生成新的 14 位随机 token。
 
-## 在新服务器上快速部署（Ubuntu / Debian）
+## 一键安装（Ubuntu / Debian）
 
 前提：
-1. 将你的域名添加 `A` 记录指向服务器公网 IP。
-2. 服务器防火墙放行 `80` 和 `443` 端口（若 `443` 已被其他服务占用，可参考下方 SNI 分流示例）。
+1. 将域名添加 `A` 记录指向服务器公网 IP。
+2. 服务器防火墙放行 `80` 和 `443` 端口（若 `443` 已被其他服务占用，请参考下方 SNI 分流说明）。
 
-执行部署：
+直接运行（将 `chat.example.com` 替换为你的域名）：
 
 ```bash
-git clone https://github.com/<你的用户名>/<你的仓库名>.git
-cd <你的仓库名>
+curl -fsSL https://raw.githubusercontent.com/lovelyKoishi/miniChatroom/main/install.sh | sudo bash -s -- chat.example.com
+```
+
+如果 `8080` 端口已被占用，可在域名后再传入自定义本地端口（如 `8090`）：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/lovelyKoishi/miniChatroom/main/install.sh | sudo bash -s -- chat.example.com 8090
+```
+
+也可以先克隆仓库再安装：
+
+```bash
+git clone https://github.com/lovelyKoishi/miniChatroom.git
+cd miniChatroom
 sudo bash install.sh chat.example.com
 ```
 
@@ -30,6 +46,11 @@ sudo bash install.sh chat.example.com
 - **查看当前 token 与地址**：
   ```bash
   cat /var/lib/chatroom/current_token
+  ```
+- **启动 / 关闭服务**：
+  ```bash
+  sudo systemctl enable --now chatroom
+  sudo systemctl disable --now chatroom
   ```
 - **查看运行状态**：
   ```bash

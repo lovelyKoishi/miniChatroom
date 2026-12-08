@@ -1,14 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+REPO_RAW_BASE="${REPO_RAW_BASE:-https://raw.githubusercontent.com/lovelyKoishi/miniChatroom/main}"
+
 if [[ "${EUID}" -ne 0 ]]; then
-  echo "请使用 root 或 sudo 运行: sudo bash install.sh <domain>"
+  echo "请使用 root 或 sudo 运行: curl -fsSL ${REPO_RAW_BASE}/install.sh | sudo bash -s -- chat.example.com"
   exit 1
 fi
 
 DOMAIN="${1:-}"
+APP_PORT="${2:-8080}"
+
 if [[ -z "${DOMAIN}" ]]; then
-  read -rp "请输入聊天室域名 (例如 chat.example.com): " DOMAIN
+  if [[ -r /dev/tty ]]; then
+    read -rp "请输入聊天室域名 (例如 chat.example.com): " DOMAIN < /dev/tty
+  else
+    echo "请传入域名参数，例如: sudo bash install.sh chat.example.com"
+    exit 1
+  fi
 fi
 
 if [[ -z "${DOMAIN}" ]]; then
@@ -16,20 +25,28 @@ if [[ -z "${DOMAIN}" ]]; then
   exit 1
 fi
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR=""
+if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fi
 
-echo "[1/5] 安装依赖 (nginx, certbot, python3-aiohttp)..."
+echo "[1/5] 安装依赖 (nginx, certbot, curl, python3-aiohttp)..."
 apt-get update -qq
-apt-get install -y -qq nginx certbot python3-aiohttp
+apt-get install -y -qq nginx certbot curl python3-aiohttp
 
 echo "[2/5] 安装聊天室服务到 /opt/chatroom..."
 mkdir -p /opt/chatroom /etc/chatroom /var/lib/chatroom
-install -m 755 "${SCRIPT_DIR}/chat_server.py" /opt/chatroom/chat_server.py
+if [[ -n "${SCRIPT_DIR}" && -f "${SCRIPT_DIR}/chat_server.py" ]]; then
+  install -m 755 "${SCRIPT_DIR}/chat_server.py" /opt/chatroom/chat_server.py
+else
+  curl -fsSL "${REPO_RAW_BASE}/chat_server.py" -o /opt/chatroom/chat_server.py
+  chmod 755 /opt/chatroom/chat_server.py
+fi
 chown -R www-data:www-data /var/lib/chatroom
 
 cat > /etc/chatroom/config.env <<EOF
 CHAT_HOST=127.0.0.1
-CHAT_PORT=8080
+CHAT_PORT=${APP_PORT}
 CHAT_TOKEN_FILE=/var/lib/chatroom/current_token
 CHAT_PUBLIC_ORIGIN=https://${DOMAIN}
 CHAT_MAX_HISTORY=200
@@ -57,9 +74,17 @@ EOF
 systemctl daemon-reload
 systemctl enable --now chatroom.service
 
+if [[ -d /etc/nginx/sites-available && -d /etc/nginx/sites-enabled ]]; then
+  NGINX_CONF="/etc/nginx/sites-available/${DOMAIN}"
+  NGINX_LINK="/etc/nginx/sites-enabled/${DOMAIN}"
+else
+  NGINX_CONF="/etc/nginx/conf.d/${DOMAIN}.conf"
+  NGINX_LINK=""
+fi
+
 echo "[3/5] 配置 Nginx (80 端口 ACME 验证)..."
 mkdir -p /var/www/html
-cat > "/etc/nginx/sites-available/${DOMAIN}" <<EOF
+cat > "${NGINX_CONF}" <<EOF
 server {
     listen 80;
     listen [::]:80;
@@ -75,7 +100,9 @@ server {
     }
 }
 EOF
-ln -sf "/etc/nginx/sites-available/${DOMAIN}" "/etc/nginx/sites-enabled/${DOMAIN}"
+if [[ -n "${NGINX_LINK}" ]]; then
+  ln -sf "${NGINX_CONF}" "${NGINX_LINK}"
+fi
 nginx -t
 systemctl reload nginx
 
@@ -91,7 +118,7 @@ EOF
 chmod +x /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
 
 echo "[5/5] 启用 HTTPS 反向代理..."
-cat > "/etc/nginx/sites-available/${DOMAIN}" <<EOF
+cat > "${NGINX_CONF}" <<EOF
 server {
     listen 80;
     listen [::]:80;
@@ -123,7 +150,7 @@ server {
     add_header Referrer-Policy "no-referrer" always;
 
     location / {
-        proxy_pass http://127.0.0.1:8080;
+        proxy_pass http://127.0.0.1:${APP_PORT};
         proxy_http_version 1.1;
         proxy_set_header Upgrade \$http_upgrade;
         proxy_set_header Connection "upgrade";
